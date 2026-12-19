@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.env
+.venv/
+venv/
+data/qdrant_db/
+data/bm25_index.pkl
+data/uploads/
+*.egg-info/
+.DS_Store

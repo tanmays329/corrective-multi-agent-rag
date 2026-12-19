@@ -1,0 +1,14 @@
+[
+  {
+    "question": "How does Corrective RAG (CRAG) handle low-confidence retrieved documents?",
+    "ground_truth": "CRAG evaluates retrieved documents with a relevance grader and triggers query rewriting or external web search fallback when confidence is low."
+  },
+  {
+    "question": "Why combine BM25 sparse search with dense vector embeddings using Reciprocal Rank Fusion?",
+    "ground_truth": "BM25 captures exact keywords, acronyms, and numbers while dense embeddings capture semantic meaning; RRF merges both rankings without requiring score calibration."
+  },
+  {
+    "question": "What is the role of the Hallucination Guardrail in a multi-agent RAG pipeline?",
+    "ground_truth": "It verifies each factual claim in the generated draft answer against the retrieved context and removes or corrects unsupported claims."
+  }
+]
