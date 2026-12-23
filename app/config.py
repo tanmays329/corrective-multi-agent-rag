@@ -53,11 +53,12 @@ def get_settings() -> Settings:
     return Settings()
 
 
-def get_llm(temperature: float = 0.0) -> BaseChatModel:
-    """Instantiate the configured chat model."""
+def get_llm(temperature: float = 0.0, provider_override: str | None = None) -> BaseChatModel:
+    """Instantiate the configured chat model (supports runtime provider override)."""
     settings = get_settings()
+    provider = provider_override or settings.llm_provider
 
-    if settings.llm_provider == "gemini":
+    if provider == "gemini":
         from langchain_google_genai import ChatGoogleGenerativeAI
 
         return ChatGoogleGenerativeAI(
@@ -66,7 +67,7 @@ def get_llm(temperature: float = 0.0) -> BaseChatModel:
             temperature=temperature,
         )
 
-    if settings.llm_provider == "groq":
+    if provider == "groq":
         from langchain_groq import ChatGroq
 
         return ChatGroq(
@@ -75,7 +76,7 @@ def get_llm(temperature: float = 0.0) -> BaseChatModel:
             temperature=temperature,
         )
 
-    if settings.llm_provider == "ollama":
+    if provider == "ollama":
         from langchain_ollama import ChatOllama
 
         return ChatOllama(
@@ -84,4 +85,4 @@ def get_llm(temperature: float = 0.0) -> BaseChatModel:
             temperature=temperature,
         )
 
-    raise ValueError(f"Unsupported LLM_PROVIDER: {settings.llm_provider}")
+    raise ValueError(f"Unsupported LLM_PROVIDER: {provider}")

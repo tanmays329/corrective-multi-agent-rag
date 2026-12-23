@@ -1,27 +1,37 @@
-"""Document ingestion: PDF/text parsing, chunking, Qdrant indexing, and BM25 persistence."""
+"""Document ingestion: PDF/text parsing, chunking, per-conversation Qdrant indexing, and BM25 persistence."""
 
 from __future__ import annotations
 
 import hashlib
 import pickle
 import re
+import shutil
 from pathlib import Path
-from typing import Iterable
 
-import fitz  # PyMuPDF
+import pymupdf
 from pydantic import BaseModel
 from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, PointStruct, VectorParams
+from qdrant_client.models import (
+    Distance,
+    FieldCondition,
+    Filter,
+    FilterSelector,
+    MatchValue,
+    PointStruct,
+    VectorParams,
+)
 from rank_bm25 import BM25Okapi
 from sentence_transformers import SentenceTransformer
 
-from app.config import get_settings
+from app.config import BASE_DIR, get_settings
 
 
 class DocumentChunk(BaseModel):
-    """Represents an indexed text chunk with citation metadata."""
+    """Represents an indexed text chunk with conversation and citation metadata."""
 
     chunk_id: str
+    conversation_id: str
+    doc_id: str
     text: str
     source: str
     page: int = 1
@@ -32,11 +42,14 @@ _qdrant_client: QdrantClient | None = None
 
 
 def get_embedder() -> SentenceTransformer:
-    """Lazy-load and cache the dense embedding model."""
+    """Lazy-load and cache the dense embedding model (preferring local cache for instant offline startup)."""
     global _embedder
     if _embedder is None:
         settings = get_settings()
-        _embedder = SentenceTransformer(settings.embedding_model)
+        try:
+            _embedder = SentenceTransformer(settings.embedding_model, local_files_only=True)
+        except Exception:
+            _embedder = SentenceTransformer(settings.embedding_model)
     return _embedder
 
 
@@ -48,6 +61,13 @@ def get_qdrant_client() -> QdrantClient:
         Path(settings.qdrant_path).mkdir(parents=True, exist_ok=True)
         _qdrant_client = QdrantClient(path=settings.qdrant_path)
     return _qdrant_client
+
+
+def get_bm25_path(conversation_id: str) -> Path:
+    """Return the per-conversation BM25 index file path."""
+    bm25_dir = BASE_DIR / "data" / "bm25"
+    bm25_dir.mkdir(parents=True, exist_ok=True)
+    return bm25_dir / f"{conversation_id}.pkl"
 
 
 def tokenize(text: str) -> list[str]:
@@ -80,20 +100,24 @@ def chunk_text(text: str, chunk_size: int = 900, overlap: int = 150) -> list[str
     return chunks
 
 
-def extract_chunks_from_file(file_path: Path) -> list[DocumentChunk]:
+def extract_chunks_from_file(file_path: Path, conversation_id: str, doc_id: str) -> list[DocumentChunk]:
     """Extract DocumentChunks from a PDF, TXT, or Markdown file."""
     chunks: list[DocumentChunk] = []
     suffix = file_path.suffix.lower()
 
     if suffix == ".pdf":
-        with fitz.open(file_path) as doc:
+        with pymupdf.open(file_path) as doc:
             for page_idx, page in enumerate(doc, start=1):
                 page_text = page.get_text("text")
                 for i, piece in enumerate(chunk_text(page_text)):
-                    cid = hashlib.md5(f"{file_path.name}:{page_idx}:{i}:{piece[:40]}".encode()).hexdigest()
+                    cid = hashlib.md5(
+                        f"{conversation_id}:{doc_id}:{page_idx}:{i}:{piece[:40]}".encode()
+                    ).hexdigest()
                     chunks.append(
                         DocumentChunk(
                             chunk_id=cid,
+                            conversation_id=conversation_id,
+                            doc_id=doc_id,
                             text=piece,
                             source=file_path.name,
                             page=page_idx,
@@ -102,10 +126,14 @@ def extract_chunks_from_file(file_path: Path) -> list[DocumentChunk]:
     elif suffix in {".txt", ".md"}:
         content = file_path.read_text(encoding="utf-8", errors="ignore")
         for i, piece in enumerate(chunk_text(content)):
-            cid = hashlib.md5(f"{file_path.name}:1:{i}:{piece[:40]}".encode()).hexdigest()
+            cid = hashlib.md5(
+                f"{conversation_id}:{doc_id}:1:{i}:{piece[:40]}".encode()
+            ).hexdigest()
             chunks.append(
                 DocumentChunk(
                     chunk_id=cid,
+                    conversation_id=conversation_id,
+                    doc_id=doc_id,
                     text=piece,
                     source=file_path.name,
                     page=1,
@@ -126,18 +154,36 @@ def _ensure_collection(client: QdrantClient, collection_name: str, vector_size: 
         )
 
 
-def index_files(file_paths: Iterable[str | Path]) -> int:
-    """Ingest files into Qdrant (dense) and rebuild/persist the BM25 sparse index."""
-    settings = get_settings()
-    all_new_chunks: list[DocumentChunk] = []
-    for fp in file_paths:
-        all_new_chunks.extend(extract_chunks_from_file(Path(fp)))
+def _save_bm25_corpus(conversation_id: str, chunks: list[DocumentChunk]) -> None:
+    bm25_path = get_bm25_path(conversation_id)
+    if not chunks:
+        if bm25_path.exists():
+            bm25_path.unlink()
+        return
+    tokenized = [tokenize(c.text) for c in chunks]
+    bm25 = BM25Okapi(tokenized)
+    with bm25_path.open("wb") as f:
+        pickle.dump({"bm25": bm25, "chunks": chunks}, f)
 
-    if not all_new_chunks:
+
+def _load_bm25_chunks(conversation_id: str) -> list[DocumentChunk]:
+    bm25_path = get_bm25_path(conversation_id)
+    if not bm25_path.exists():
+        return []
+    with bm25_path.open("rb") as f:
+        saved = pickle.load(f)
+    return list(saved.get("chunks", []))
+
+
+def index_file_for_conversation(file_path: Path, conversation_id: str, doc_id: str) -> int:
+    """Ingest a single file scoped to a specific conversation_id."""
+    settings = get_settings()
+    new_chunks = extract_chunks_from_file(file_path, conversation_id=conversation_id, doc_id=doc_id)
+    if not new_chunks:
         return 0
 
     embedder = get_embedder()
-    vectors = embedder.encode([c.text for c in all_new_chunks], normalize_embeddings=True)
+    vectors = embedder.encode([c.text for c in new_chunks], normalize_embeddings=True)
     vector_size = len(vectors[0])
 
     client = get_qdrant_client()
@@ -149,28 +195,80 @@ def index_files(file_paths: Iterable[str | Path]) -> int:
             vector=vec.tolist(),
             payload=chunk.model_dump(),
         )
-        for chunk, vec in zip(all_new_chunks, vectors)
+        for chunk, vec in zip(new_chunks, vectors)
     ]
     client.upsert(collection_name=settings.collection_name, points=points)
 
-    # Merge with any existing BM25 corpus so incremental uploads work seamlessly
-    bm25_path = Path(settings.bm25_path)
-    bm25_path.parent.mkdir(parents=True, exist_ok=True)
-    existing_chunks: dict[str, DocumentChunk] = {}
-    if bm25_path.exists():
-        with bm25_path.open("rb") as f:
-            saved = pickle.load(f)
-            for c in saved.get("chunks", []):
-                existing_chunks[c.chunk_id] = c
-
-    for c in all_new_chunks:
+    existing_chunks = {c.chunk_id: c for c in _load_bm25_chunks(conversation_id)}
+    for c in new_chunks:
         existing_chunks[c.chunk_id] = c
+    _save_bm25_corpus(conversation_id, list(existing_chunks.values()))
 
-    corpus_chunks = list(existing_chunks.values())
-    tokenized_corpus = [tokenize(c.text) for c in corpus_chunks]
-    bm25 = BM25Okapi(tokenized_corpus)
+    return len(new_chunks)
 
-    with bm25_path.open("wb") as f:
-        pickle.dump({"bm25": bm25, "chunks": corpus_chunks}, f)
 
-    return len(all_new_chunks)
+def delete_document_chunks(conversation_id: str, doc_id: str) -> None:
+    """Delete all Qdrant and BM25 chunks belonging to a specific document."""
+    settings = get_settings()
+    client = get_qdrant_client()
+    existing = {c.name for c in client.get_collections().collections}
+    if settings.collection_name in existing:
+        client.delete(
+            collection_name=settings.collection_name,
+            points_selector=FilterSelector(
+                filter=Filter(
+                    must=[
+                        FieldCondition(key="conversation_id", match=MatchValue(value=conversation_id)),
+                        FieldCondition(key="doc_id", match=MatchValue(value=doc_id)),
+                    ]
+                )
+            ),
+        )
+
+    remaining = [c for c in _load_bm25_chunks(conversation_id) if c.doc_id != doc_id]
+    _save_bm25_corpus(conversation_id, remaining)
+
+
+def clear_conversation_chunks(conversation_id: str) -> None:
+    """Delete all chunks, BM25 index, and uploaded files for a conversation."""
+    settings = get_settings()
+    client = get_qdrant_client()
+    existing = {c.name for c in client.get_collections().collections}
+    if settings.collection_name in existing:
+        client.delete(
+            collection_name=settings.collection_name,
+            points_selector=FilterSelector(
+                filter=Filter(
+                    must=[FieldCondition(key="conversation_id", match=MatchValue(value=conversation_id))]
+                )
+            ),
+        )
+
+    bm25_path = get_bm25_path(conversation_id)
+    if bm25_path.exists():
+        bm25_path.unlink()
+
+    upload_dir = BASE_DIR / "data" / "uploads" / conversation_id
+    if upload_dir.exists():
+        shutil.rmtree(upload_dir, ignore_errors=True)
+
+
+def clear_all_chunks() -> None:
+    """Wipe all Qdrant collections, legacy BM25 index, and per-conversation BM25 files."""
+    settings = get_settings()
+    client = get_qdrant_client()
+    existing = {c.name for c in client.get_collections().collections}
+    if settings.collection_name in existing:
+        client.delete_collection(collection_name=settings.collection_name)
+
+    legacy_bm25 = Path(settings.bm25_path)
+    if legacy_bm25.exists():
+        legacy_bm25.unlink()
+
+    bm25_dir = BASE_DIR / "data" / "bm25"
+    if bm25_dir.exists():
+        shutil.rmtree(bm25_dir, ignore_errors=True)
+
+    uploads_dir = BASE_DIR / "data" / "uploads"
+    if uploads_dir.exists():
+        shutil.rmtree(uploads_dir, ignore_errors=True)

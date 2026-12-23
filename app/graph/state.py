@@ -57,6 +57,9 @@ class HallucinationReport(BaseModel):
 class GraphState(TypedDict):
     """Shared state passed across LangGraph nodes."""
 
+    conversation_id: str
+    local_only: bool
+    provider_override: str | None
     original_query: str
     sub_questions: list[str]
     active_query: str

@@ -1,15 +1,21 @@
-"""Hybrid retrieval: Dense (Qdrant) + Sparse (BM25) + Reciprocal Rank Fusion + Cross-Encoder Reranking."""
+"""Per-conversation hybrid retrieval: Dense (Qdrant) + Sparse (BM25) + RRF + Cross-Encoder Reranking."""
 
 from __future__ import annotations
 
 import pickle
-from pathlib import Path
 
 from pydantic import BaseModel
+from qdrant_client.models import FieldCondition, Filter, MatchValue
 from sentence_transformers import CrossEncoder
 
 from app.config import get_settings
-from app.retrieval.ingest import DocumentChunk, get_embedder, get_qdrant_client, tokenize
+from app.retrieval.ingest import (
+    DocumentChunk,
+    get_bm25_path,
+    get_embedder,
+    get_qdrant_client,
+    tokenize,
+)
 
 
 class RetrievedChunk(BaseModel):
@@ -27,15 +33,18 @@ _reranker: CrossEncoder | None = None
 
 
 def get_reranker() -> CrossEncoder:
-    """Lazy-load and cache the Cross-Encoder reranker."""
+    """Lazy-load and cache the Cross-Encoder reranker (preferring local cache for instant offline startup)."""
     global _reranker
     if _reranker is None:
         settings = get_settings()
-        _reranker = CrossEncoder(settings.reranker_model)
+        try:
+            _reranker = CrossEncoder(settings.reranker_model, local_files_only=True)
+        except Exception:
+            _reranker = CrossEncoder(settings.reranker_model)
     return _reranker
 
 
-def _dense_search(query: str, top_k: int) -> list[DocumentChunk]:
+def _dense_search(query: str, conversation_id: str, top_k: int) -> list[DocumentChunk]:
     settings = get_settings()
     client = get_qdrant_client()
     existing = {c.name for c in client.get_collections().collections}
@@ -47,19 +56,21 @@ def _dense_search(query: str, top_k: int) -> list[DocumentChunk]:
     response = client.query_points(
         collection_name=settings.collection_name,
         query=query_vec,
+        query_filter=Filter(
+            must=[FieldCondition(key="conversation_id", match=MatchValue(value=conversation_id))]
+        ),
         limit=top_k,
         with_payload=True,
     )
     results: list[DocumentChunk] = []
     for pt in response.points:
-        if pt.payload:
+        if pt.payload and pt.payload.get("conversation_id") == conversation_id:
             results.append(DocumentChunk(**pt.payload))
     return results
 
 
-def _bm25_search(query: str, top_k: int) -> list[DocumentChunk]:
-    settings = get_settings()
-    bm25_path = Path(settings.bm25_path)
+def _bm25_search(query: str, conversation_id: str, top_k: int) -> list[DocumentChunk]:
+    bm25_path = get_bm25_path(conversation_id)
     if not bm25_path.exists():
         return []
 
@@ -97,11 +108,15 @@ def reciprocal_rank_fusion(
     return [chunk_map[cid] for cid in sorted_ids]
 
 
-def hybrid_retrieve(query: str, use_reranker: bool = True) -> list[RetrievedChunk]:
-    """Run hybrid search (Dense + BM25 + RRF) and optionally rerank with Cross-Encoder."""
+def hybrid_retrieve(
+    query: str,
+    conversation_id: str,
+    use_reranker: bool = True,
+) -> list[RetrievedChunk]:
+    """Run per-conversation hybrid search (Dense + BM25 + RRF) and optionally rerank."""
     settings = get_settings()
-    dense = _dense_search(query, top_k=settings.top_k_retrieval)
-    sparse = _bm25_search(query, top_k=settings.top_k_retrieval)
+    dense = _dense_search(query, conversation_id=conversation_id, top_k=settings.top_k_retrieval)
+    sparse = _bm25_search(query, conversation_id=conversation_id, top_k=settings.top_k_retrieval)
     fused = reciprocal_rank_fusion(dense, sparse)[: settings.top_k_retrieval]
 
     if not fused:

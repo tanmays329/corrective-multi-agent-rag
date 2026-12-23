@@ -20,7 +20,7 @@ from app.graph.state import GraphState
 
 
 def route_after_grader(state: GraphState) -> str:
-    """Route based on chunk relevance ratio and retry budget."""
+    """Route based on chunk relevance ratio, retry budget, and local_only privacy mode."""
     settings = get_settings()
     ratio = state.get("relevance_ratio", 0.0)
     retries = state.get("retry_count", 0)
@@ -29,6 +29,8 @@ def route_after_grader(state: GraphState) -> str:
         return "synthesizer"
     if retries < settings.max_retries:
         return "rewriter"
+    if state.get("local_only", True):
+        return "synthesizer"
     return "web_search"
 
 
@@ -82,10 +84,18 @@ def get_compiled_workflow():
     return builder.compile()
 
 
-def run_crag_query(query: str) -> GraphState:
+def run_crag_query(
+    query: str,
+    conversation_id: str = "default",
+    local_only: bool = True,
+    provider_override: str | None = None,
+) -> GraphState:
     """Execute the full corrective multi-agent RAG pipeline for a single query."""
     app = get_compiled_workflow()
     initial_state: GraphState = {
+        "conversation_id": conversation_id,
+        "local_only": local_only,
+        "provider_override": provider_override,
         "original_query": query,
         "sub_questions": [],
         "active_query": query,

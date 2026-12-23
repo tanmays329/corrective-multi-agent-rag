@@ -1,14 +1,122 @@
 [
   {
-    "question": "How does Corrective RAG (CRAG) handle low-confidence retrieved documents?",
-    "ground_truth": "CRAG evaluates retrieved documents with a relevance grader and triggers query rewriting or external web search fallback when confidence is low."
+    "question": "Who invented Hamming code and in what year?",
+    "ground_truth": "Hamming code was invented by Richard Hamming in 1950."
   },
   {
-    "question": "Why combine BM25 sparse search with dense vector embeddings using Reciprocal Rank Fusion?",
-    "ground_truth": "BM25 captures exact keywords, acronyms, and numbers while dense embeddings capture semantic meaning; RRF merges both rankings without requiring score calibration."
+    "question": "In a standard (7,4) Hamming code, where are the 3 parity bits placed?",
+    "ground_truth": "The 3 parity bits are placed at positions 1, 2, and 4 (powers of 2)."
   },
   {
-    "question": "What is the role of the Hallucination Guardrail in a multi-agent RAG pipeline?",
-    "ground_truth": "It verifies each factual claim in the generated draft answer against the retrieved context and removes or corrects unsupported claims."
+    "question": "What is the minimum Hamming distance of a standard Hamming code and what errors can it detect and correct?",
+    "ground_truth": "Its minimum Hamming distance is d_min = 3, allowing it to detect up to 2-bit errors and correct any single-bit error."
+  },
+  {
+    "question": "How does syndrome decoding identify a single-bit error in a (7,4) Hamming code?",
+    "ground_truth": "Multiplying the received 7-bit vector by the transpose of the parity-check matrix yields a 3-bit syndrome whose non-zero binary value directly identifies the 1-based index of the flipped bit."
+  },
+  {
+    "question": "How does SECDED (Extended Hamming code) increase d_min compared to standard Hamming code?",
+    "ground_truth": "SECDED adds one overall parity bit, increasing the minimum Hamming distance d_min from 3 to 4."
+  },
+  {
+    "question": "What generator polynomial does CRC-32 use and what is it optimized for?",
+    "ground_truth": "CRC-32 uses polynomial division over GF(2) with the 32-bit generator polynomial 0x04C11DB7 and is optimized for burst error detection rather than forward error correction."
+  },
+  {
+    "question": "What physical principle allows optical fiber cables to transmit light pulses?",
+    "ground_truth": "Optical fiber relies on total internal reflection between a high-purity silica glass core and a cladding layer with a lower refractive index."
+  },
+  {
+    "question": "Compare the core diameter and typical operating wavelengths of Single-mode fiber (SMF) and Multi-mode fiber (MMF).",
+    "ground_truth": "Single-mode fiber has an 8 to 10 micrometer core operating at 1310 nm or 1550 nm, while multi-mode fiber has a 50 or 62.5 micrometer core operating at 850 nm."
+  },
+  {
+    "question": "Why is Single-mode fiber preferred over Multi-mode fiber for links exceeding 100 km?",
+    "ground_truth": "Single-mode fiber eliminates modal dispersion, enabling long-haul links exceeding 100 km without repeaters, whereas multi-mode fiber is suited for short-range interconnects under 500 meters."
+  },
+  {
+    "question": "How much capacity can DWDM achieve per fiber strand and in which optical band does it operate?",
+    "ground_truth": "DWDM packs up to 80 or 160 channels spaced by 50 GHz or 100 GHz in the C-band (1530 nm to 1565 nm), achieving aggregate capacities over 10 Tbps per fiber strand."
+  },
+  {
+    "question": "What is the role of Erbium-Doped Fiber Amplifiers (EDFAs)?",
+    "ground_truth": "EDFAs amplify 1550 nm optical signals directly in the optical domain without converting them back to electricity."
+  },
+  {
+    "question": "How does classic TCP Reno adjust its congestion window during congestion avoidance and after triple duplicate ACKs?",
+    "ground_truth": "TCP Reno uses AIMD: cwnd grows by 1 MSS per RTT during congestion avoidance and is halved upon triple duplicate ACKs."
+  },
+  {
+    "question": "Why does TCP CUBIC outperform TCP Reno on high-bandwidth-delay-product (BDP) networks?",
+    "ground_truth": "TCP CUBIC replaces linear cwnd growth with a cubic function of elapsed time since the last loss event, improving utilization on high-BDP networks."
+  },
+  {
+    "question": "How does TCP BBR differ from loss-based congestion control algorithms like Reno and CUBIC?",
+    "ground_truth": "Developed by Google in 2016, TCP BBR models bottleneck bandwidth and minimum RTT instead of relying on packet loss, reducing bufferbloat latency by up to 10x."
+  },
+  {
+    "question": "What are the key transport advantages of QUIC (RFC 9000) over TCP?",
+    "ground_truth": "QUIC runs over UDP, integrates TLS 1.3 encryption into the transport handshake for 0-RTT or 1-RTT setup, and eliminates head-of-line blocking across independent streams."
+  },
+  {
+    "question": "What is the embedding dimension of BGE-small-en-v1.5 and when do dense embeddings underperform?",
+    "ground_truth": "BGE-small-en-v1.5 produces 384-dimensional embeddings, and dense embeddings often underperform on exact acronyms, error codes like HTTP 503 or RFC 9000, and rare proper nouns."
+  },
+  {
+    "question": "What parameters and signals does the BM25 sparse retrieval function use?",
+    "ground_truth": "BM25 uses term frequency (TF), inverse document frequency (IDF), and document length normalization with default parameters k1=1.5 and b=0.75."
+  },
+  {
+    "question": "Write the Reciprocal Rank Fusion (RRF) formula and explain why it does not require score calibration.",
+    "ground_truth": "RRF computes score(d) = sum(1 / (k + rank_i(d))) with constant k=60, using document ranks rather than raw retriever scores so no score calibration is needed."
+  },
+  {
+    "question": "How do cross-encoder rerankers like BGE-reranker-base improve top-k precision over bi-encoders?",
+    "ground_truth": "Cross-encoders jointly attend to query-document pairs via full self-attention, trading higher compute for superior top-k precision."
+  },
+  {
+    "question": "Who introduced Corrective RAG (CRAG) and what component does it add between retrieval and generation?",
+    "ground_truth": "Corrective RAG (CRAG) was introduced by Yan et al. in 2024 and adds a lightweight retrieval evaluator between retrieval and generation."
+  },
+  {
+    "question": "What happens in CRAG when the relevance ratio is below the confidence threshold?",
+    "ground_truth": "When confidence is ambiguous or low, CRAG triggers query rewriting to improve recall or falls back to external web search."
+  },
+  {
+    "question": "How does a post-generation Hallucination Guardrail verify a draft answer?",
+    "ground_truth": "It decomposes the draft answer into atomic claims and verifies each claim against the cited passages to prevent unsupported extrapolations."
+  },
+  {
+    "question": "What metrics does RAGAS compute and what does Faithfulness measure?",
+    "ground_truth": "RAGAS evaluates Faithfulness, Answer Relevancy, and Context Precision; Faithfulness measures the fraction of claims grounded in the retrieved context without requiring human-written reference answers."
+  },
+  {
+    "question": "Who designed Raft and into what three sub-problems does it decompose consensus?",
+    "ground_truth": "Raft was designed by Ongaro and Ousterhout in 2014 and decomposes consensus into Leader Election, Log Replication, and Safety."
+  },
+  {
+    "question": "In a 5-node Raft cluster, how many crash failures can it tolerate and what is the quorum size?",
+    "ground_truth": "A 5-node cluster (2f + 1 with f=2) tolerates up to 2 crash failures and requires a quorum of 3 votes."
+  },
+  {
+    "question": "How does Raft guarantee the Leader Completeness property compared to Multi-Paxos?",
+    "ground_truth": "Raft restricts leader election so that only a candidate whose log is at least as up-to-date as a majority of the cluster can win."
+  },
+  {
+    "question": "Compare CRC-32 and Hamming code in terms of their primary use case.",
+    "ground_truth": "Hamming code performs forward error correction (correcting single-bit errors and detecting double-bit errors), whereas CRC-32 is optimized for burst error detection rather than error correction."
+  },
+  {
+    "question": "Compare how BM25 and Cross-Encoder rerankers complement each other in a Hybrid RAG pipeline.",
+    "ground_truth": "BM25 provides fast sparse keyword matching for exact acronyms and numbers, while Cross-Encoder rerankers jointly attend to fused query-document pairs to maximize top-k precision."
+  },
+  {
+    "question": "Which two technologies in the document operate around 1550 nm and what are their roles?",
+    "ground_truth": "Single-mode fiber (SMF) operates at 1310 nm or 1550 nm for long-haul light transmission, and Erbium-Doped Fiber Amplifiers (EDFAs) amplify 1550 nm signals directly in the optical domain (within the 1530-1565 nm C-band used by DWDM)."
+  },
+  {
+    "question": "How do CRAG's relevance threshold and Hallucination Guardrail work together to reduce hallucinations?",
+    "ground_truth": "The relevance evaluator ensures retrieved chunks meet the confidence threshold (e.g., 0.60) before synthesis via query rewriting or fallback, and the Hallucination Guardrail verifies every atomic claim in the draft answer against cited passages."
   }
 ]

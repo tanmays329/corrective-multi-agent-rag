@@ -4,8 +4,7 @@ __pycache__/
 .env
 .venv/
 venv/
-data/qdrant_db/
-data/bm25_index.pkl
-data/uploads/
+data/
+node_modules/
 *.egg-info/
 .DS_Store

@@ -41,7 +41,7 @@ def _extract_text(content: object) -> str:
 
 def planner_node(state: GraphState) -> dict:
     """Decompose complex queries into 1–4 atomic sub-questions."""
-    llm = get_llm(temperature=0.0).with_structured_output(QueryPlan)
+    llm = get_llm(temperature=0.0, provider_override=state.get("provider_override")).with_structured_output(QueryPlan)
     plan: QueryPlan = llm.invoke(
         [
             SystemMessage(
@@ -63,13 +63,14 @@ def planner_node(state: GraphState) -> dict:
 
 
 def retriever_node(state: GraphState) -> dict:
-    """Run hybrid retrieval (Dense + BM25 + RRF + Reranker) across sub-questions."""
+    """Run hybrid retrieval (Dense + BM25 + RRF + Reranker) scoped to conversation_id."""
     queries = state["sub_questions"] if state.get("retry_count", 0) == 0 else [state["active_query"]]
+    conversation_id = state["conversation_id"]
     seen_ids: set[str] = set()
     merged: list[RetrievedChunk] = []
 
     for q in queries:
-        for chunk in hybrid_retrieve(q, use_reranker=True):
+        for chunk in hybrid_retrieve(q, conversation_id=conversation_id, use_reranker=True):
             if chunk.chunk_id not in seen_ids:
                 seen_ids.add(chunk.chunk_id)
                 merged.append(chunk)
@@ -94,7 +95,7 @@ def grader_node(state: GraphState) -> dict:
             "trace": state.get("trace", []) + ["Grader: 0 chunks to grade -> relevance_ratio=0.00"],
         }
 
-    llm = get_llm(temperature=0.0).with_structured_output(BatchGrades)
+    llm = get_llm(temperature=0.0, provider_override=state.get("provider_override")).with_structured_output(BatchGrades)
     formatted = _format_chunks(chunks)
     result: BatchGrades = llm.invoke(
         [
@@ -123,7 +124,7 @@ def grader_node(state: GraphState) -> dict:
 
 def rewriter_node(state: GraphState) -> dict:
     """Rewrite the query to improve retrieval recall on retry."""
-    llm = get_llm(temperature=0.0).with_structured_output(RewrittenQuery)
+    llm = get_llm(temperature=0.0, provider_override=state.get("provider_override")).with_structured_output(RewrittenQuery)
     rewritten: RewrittenQuery = llm.invoke(
         [
             SystemMessage(
@@ -265,7 +266,7 @@ def synthesizer_node(state: GraphState) -> dict:
             "trace": state.get("trace", []) + ["Synthesizer: no evidence available; abstained safely."],
         }
 
-    llm = get_llm(temperature=0.1)
+    llm = get_llm(temperature=0.1, provider_override=state.get("provider_override"))
     context = _format_chunks(chunks)
     response = llm.invoke(
         [
@@ -298,7 +299,7 @@ def hallucination_guardrail_node(state: GraphState) -> dict:
             "trace": state.get("trace", []) + ["Guardrail: skipped (empty context or draft)."],
         }
 
-    llm = get_llm(temperature=0.0).with_structured_output(HallucinationReport)
+    llm = get_llm(temperature=0.0, provider_override=state.get("provider_override")).with_structured_output(HallucinationReport)
     context = _format_chunks(chunks)
     report: HallucinationReport = llm.invoke(
         [
