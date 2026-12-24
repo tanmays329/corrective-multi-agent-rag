@@ -15,6 +15,7 @@ import {
   Plus,
   ShieldCheck,
   Sparkles,
+  Square,
   Sun,
   Trash2,
   X,
@@ -50,6 +51,7 @@ export default function App() {
 
   const fileInputRef = useRef(null)
   const chatEndRef = useRef(null)
+  const abortControllerRef = useRef(null)
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode)
@@ -96,6 +98,7 @@ export default function App() {
   }
 
   const openConversation = async (id) => {
+    abortControllerRef.current?.abort()
     setActiveId(id)
     setActiveCitations(null)
     const res = await fetch(`/api/conversations/${id}`)
@@ -106,6 +109,7 @@ export default function App() {
   }
 
   const handleNewChat = async () => {
+    abortControllerRef.current?.abort()
     const res = await fetch('/api/conversations', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -196,6 +200,13 @@ export default function App() {
     }
   }
 
+  const handleStop = () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort()
+      abortControllerRef.current = null
+    }
+  }
+
   const handleSend = async (overrideText) => {
     const queryText = (overrideText ?? input).trim()
     if (!queryText || !activeId || isSending) return
@@ -205,10 +216,14 @@ export default function App() {
     setMessages((prev) => [...prev, tempUser])
     setIsSending(true)
 
+    const controller = new AbortController()
+    abortControllerRef.current = controller
+
     try {
       const res = await fetch(`/api/conversations/${activeId}/query`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           query: queryText,
           local_only: localOnly,
@@ -229,10 +244,16 @@ export default function App() {
           prev.map((c) => (c.id === activeId ? { ...c, title: data.title } : c)),
         )
       }
-    } catch {
-      showToast('Could not reach backend server', true)
+    } catch (err) {
+      if (err.name === 'AbortError') {
+        showToast('Query stopped')
+        setInput((prev) => prev || queryText)
+      } else {
+        showToast('Could not reach backend server', true)
+      }
       setMessages((prev) => prev.filter((m) => m.id !== tempUser.id))
     } finally {
+      abortControllerRef.current = null
       setIsSending(false)
     }
   }
@@ -637,14 +658,24 @@ export default function App() {
               }
               className="max-h-36 flex-1 resize-none bg-transparent py-2 text-sm outline-none placeholder:text-stone-400"
             />
-            <button
-              onClick={() => handleSend()}
-              disabled={!input.trim() || isSending}
-              className="flex h-9 w-9 items-center justify-center rounded-xl bg-stone-900 text-white transition hover:bg-stone-800 disabled:opacity-35 dark:bg-stone-100 dark:text-stone-900 dark:hover:bg-white"
-              title="Send"
-            >
-              <ArrowUp size={16} />
-            </button>
+            {isSending ? (
+              <button
+                onClick={handleStop}
+                className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-600 text-white transition hover:bg-amber-700 dark:bg-amber-500 dark:hover:bg-amber-600"
+                title="Stop generating"
+              >
+                <Square size={14} fill="currentColor" />
+              </button>
+            ) : (
+              <button
+                onClick={() => handleSend()}
+                disabled={!input.trim()}
+                className="flex h-9 w-9 items-center justify-center rounded-xl bg-stone-900 text-white transition hover:bg-stone-800 disabled:opacity-35 dark:bg-stone-100 dark:text-stone-900 dark:hover:bg-white"
+                title="Send"
+              >
+                <ArrowUp size={16} />
+              </button>
+            )}
           </div>
         </div>
 
